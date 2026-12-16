@@ -1,0 +1,42 @@
+name: Build Windows zip
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, like v1.1.2
+        required: true
+permissions:
+  contents: write
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build MixPublish zip from the release's app.asar
+        run: |
+          set -e
+          V="${TAG#v}"
+          mkdir work && cd work
+          npm init -y > /dev/null
+          npm i resedit@3.1.1 > /dev/null
+          npm_config_platform=win32 npm_config_arch=x64 npm i ffmpeg-static@5 > /dev/null
+          curl -fsSL -o electron.zip https://github.com/electron/electron/releases/download/v45.7.0/electron-v45.7.0-win32-x64.zip
+          mkdir app && unzip -q electron.zip -d app
+          mv app/electron.exe app/MixPublish.exe
+          rm -f app/resources/default_app.asar
+          find app/locales -type f ! -name 'en-US.pak' -delete
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p app.asar -D app/resources
+          mkdir -p app/resources/bin
+          cp node_modules/ffmpeg-static/ffmpeg.exe app/resources/bin/ffmpeg.exe
+          cp node_modules/ffmpeg-static/ffmpeg.exe.LICENSE app/resources/bin/ffmpeg-LICENSE.txt
+          cp ../set-icon.js . && node set-icon.js app/MixPublish.exe ../icon.ico "$V"
+          (cd app && zip -qr -9 "../MixPublish-$V-win.zip" .)
+          gh release upload "$TAG" "MixPublish-$V-win.zip" -R "$GITHUB_REPOSITORY" --clobber
